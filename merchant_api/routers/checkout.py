@@ -1,9 +1,13 @@
-import os
+from fastapi import APIRouter
+
+router = APIRouter()
+
 import json
 import base64
+import os
+
 from fastapi import FastAPI, HTTPException, status
 from fastapi.responses import JSONResponse
-
 import stripe
 from cryptography.hazmat.primitives.asymmetric import ed25519
 from cryptography.exceptions import InvalidSignature
@@ -14,14 +18,12 @@ from models import CheckoutRequest
 from dotenv import load_dotenv
 
 load_dotenv() # local only
-
-app = FastAPI(title="Production-Grade Storefront Gateway (Visa TAP Integrated)")
 stripe.api_key = os.getenv("STRIPE_SECRET_KEY")
 
 
-@app.post("/api/v1/checkout")
+@router.post("/checkout")
 async def process_agent_checkout(request: CheckoutRequest):
-    # --- 1. LIVE VISA TAP VALIDATION ---
+    # --- 1. VISA TAP VALIDATION ---
     # Fetch agent's public key (Base64URL 'x' coordinate from JWKS)
     agent_public_key_b64url = await fetch_public_key_from_visa_directory(request.agent_wallet_id)
     
@@ -78,12 +80,12 @@ async def process_agent_checkout(request: CheckoutRequest):
             detail=f"Visa TAP Verification Failed: {str(crypto_err)}"
         )
 
-    # --- 2. INTEGRITY CHECK (Restored) ---
+    # --- 2. INTEGRITY CHECK ---
     parsed_payload = json.loads(request.payload_json)
     if parsed_payload.get("price_id") != request.price_id or parsed_payload.get("quantity") != request.quantity:
         raise HTTPException(status_code=400, detail="Security Alert: Cleartext parameters tampered.")
 
-    # --- 3. LIVE STRIPE SANDBOX SETTLEMENT (Restored) ---
+    # --- 3. LIVE STRIPE SANDBOX SETTLEMENT ---
     try:
         price_obj = stripe.Price.retrieve(request.price_id)
         total_amount = price_obj.unit_amount * request.quantity
